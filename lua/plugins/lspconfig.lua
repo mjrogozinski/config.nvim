@@ -106,6 +106,7 @@ return {
       local capabilities = require('blink.cmp').get_lsp_capabilities()
 
       local servers = {
+        gopls = {},
         clangd = {
           cmd = {
             -- https://www.reddit.com/r/neovim/comments/16qzaiu/comment/k21tdbc

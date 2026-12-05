@@ -23,6 +23,7 @@ local plugins = {
   { import = 'plugins.haskell' },
   { import = 'plugins.rust' },
   { import = 'plugins.python' },
+  { import = 'plugins.go' },
   { import = 'plugins.debug' },
   { import = 'plugins.' .. profile },
 }

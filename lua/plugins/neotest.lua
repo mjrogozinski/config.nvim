@@ -1,5 +1,12 @@
 local save_buffers = require 'code.utils.save-all-writable-buffers'
 
+local function run_test(args)
+  save_buffers()
+  local runner = require('code.utils.test-runners')[vim.api.nvim_get_current_buf()]
+  runner = runner or require('neotest').run.run
+  runner(args)
+end
+
 return {
   'nvim-neotest/neotest',
   dependencies = {
@@ -9,13 +16,13 @@ return {
     'antoinemadec/FixCursorHold.nvim',
     'nvim-treesitter/nvim-treesitter',
     'nvim-neotest/neotest-python',
+    { 'fredrikaverpil/neotest-golang', version = '*', dependencies = { 'leoluz/nvim-dap-go' } },
     'nvim-neotest/neotest-vim-test',
-    { 'mjrogozinski/neotest-cmake', dir = vim.fn.expand('~/Developer/lua/neotest-cmake') },
     'vim-test/vim-test',
   },
-  config = function()
+  config = function(_, opts)
     local vim_test_adapter = require 'neotest-vim-test' {
-      ignore_file_types = { 'python', 'vim', 'lua', 'rust', 'cpp' },
+      ignore_file_types = { 'python', 'vim', 'lua', 'rust', 'cpp', 'go' },
     }
 
     -- to scan for new tests, run :w explicitly even if the file is saved automatically
@@ -52,8 +59,7 @@ return {
     vim_test_adapter.discover_positions = vim_test_adapter._discover_positions
     vim_test_adapter.build_spec = vim_test_adapter._build_spec
 
-    ---@diagnostic disable-next-line: missing-fields
-    require('neotest').setup {
+    local defaults = {
       discovery = {
         filter_dir = function(name)
           local excluded = {
@@ -71,7 +77,6 @@ return {
         end,
       },
       consumers = {
-        cmake = require('neotest-cmake.consumer'),
         overseer = require 'neotest.consumers.overseer',
       },
       adapters = {
@@ -80,64 +85,16 @@ return {
           python = 'python3',
           runner = 'pytest',
         },
+        require 'neotest-golang' {},
         require 'neotest-busted',
         vim_test_adapter,
         require 'rustaceanvim.neotest',
-        require('neotest-cmake') {
-          build_dir = function(root)
-            local database = vim.uv.fs_realpath(root .. '/compile_commands.json')
-            local build = database and vim.fs.dirname(database)
-            return build and vim.uv.fs_stat(build .. '/CMakeCache.txt') and build or 'build'
-          end,
-          config = vim.g.cpp_cmake_config or '',
-        },
       },
     }
+    opts.adapters = vim.list_extend(defaults.adapters, opts.adapters or {})
+    require('neotest').setup(vim.tbl_deep_extend('force', defaults, opts))
   end,
   keys = {
-    {
-      '<leader>iC',
-      function() require('neotest').summary.toggle() end,
-      desc = 'CMake tests (Neotest summary)',
-    },
-    {
-      '<leader>iA',
-      function()
-        save_buffers()
-        local path = vim.api.nvim_buf_get_name(0)
-        local root = require('neotest-cmake').root(path ~= '' and path or vim.uv.cwd())
-        if not root then
-          vim.notify('No CMake project found', vim.log.levels.WARN)
-          return
-        end
-        require('neotest').cmake.run { root, adapter = 'neotest-cmake:' .. root }
-      end,
-      desc = 'CMake run all tests (Neotest)',
-    },
-    {
-      '<leader>iB',
-      function()
-        require('code.home.cmake').build(0, function(context)
-          require('nio').run(function()
-            local ok, result = pcall(require('neotest-cmake').discover, context)
-            require('nio').scheduler()
-            if not ok then
-              vim.notify('CMake test discovery failed: ' .. tostring(result), vim.log.levels.ERROR)
-              return
-            end
-            require('neotest').cmake.refresh(context.root)
-            vim.notify(('Discovered %d GoogleTest binaries, %d cases in %s')
-              :format(result.binaries, result.cases, result.build_dir))
-          end)
-        end, true)
-      end,
-      desc = 'CMake configure, build and discover tests',
-    },
-    {
-      '<leader>iX',
-      function() require('neotest').run.stop() end,
-      desc = 'CMake stop tests (Neotest)',
-    },
     {
       '<leader>is',
       function()
@@ -157,8 +114,7 @@ return {
     {
       '<leader>ir',
       function()
-        save_buffers()
-        require('neotest').cmake.run()
+        run_test()
       end,
       mode = '',
       desc = 'Neotest run, run test, integration run',
@@ -184,8 +140,7 @@ return {
     {
       '<leader>iR',
       function()
-        save_buffers()
-        require('neotest').cmake.run { strategy = 'dap' }
+        run_test { strategy = 'dap' }
       end,
       mode = '',
       desc = 'Neotest run (debug), run test, integration run',
@@ -193,8 +148,7 @@ return {
     {
       '<leader>if',
       function()
-        save_buffers()
-        require('neotest').cmake.run(vim.fn.expand '%')
+        run_test(vim.api.nvim_buf_get_name(0))
       end,
       mode = '',
       desc = 'Neotest run, run test file, integration for file',
